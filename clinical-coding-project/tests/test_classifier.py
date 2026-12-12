@@ -14,6 +14,7 @@ from module2_classifier.model import BioClinicalBERTClassifier
 from module2_classifier.dataset import ClinicalDataset
 from module2_classifier.losses import FocalLoss, class_weighted_bce
 from module2_classifier.inference import ClinicalInferenceEngine
+from module2_classifier.train import forward_document_logits
 from module2_classifier.schemas import ClassifiedDocument, Prediction
 
 
@@ -135,6 +136,38 @@ class TestModule2Classifier(unittest.TestCase):
             self.assertTrue(0.0 <= p.probability <= 1.0)
             self.assertIsInstance(p.evidence_span, str)
             self.assertGreaterEqual(p.evidence_start_char, 0)
+            self.assertEqual(
+                sample_text[p.evidence_start_char:p.evidence_start_char + len(p.evidence_span)],
+                p.evidence_span
+            )
+
+    def test_sliding_window_dataset_and_mil_forward(self):
+        long_text = " ".join(["patient stable"] * 45 + ["severe sepsis"])
+        dataset = ClinicalDataset(
+            data_source=[{"document_id": "long_1", "text": long_text, "codes": ["A41.9"]}],
+            tokenizer=self.tokenizer,
+            label_map=self.label_map,
+            max_length=32,
+            stride=16,
+            sliding_window=True,
+            max_windows=4,
+        )
+        item = dataset[0]
+        self.assertEqual(item["input_ids"].shape, (4, 32))
+        self.assertEqual(item["attention_mask"].shape, (4, 32))
+        self.assertEqual(item["window_mask"].shape, (4,))
+        self.assertGreater(int(item["window_mask"].sum().item()), 1)
+
+        model = BioClinicalBERTClassifier(num_labels=len(self.label_map), model_name="bert-base-uncased")
+        batch = {
+            "input_ids": item["input_ids"].unsqueeze(0),
+            "attention_mask": item["attention_mask"].unsqueeze(0),
+            "window_mask": item["window_mask"].unsqueeze(0),
+            "labels": item["labels"].unsqueeze(0),
+        }
+        logits = forward_document_logits(model, batch, device="cpu")
+        self.assertEqual(logits.shape, (1, len(self.label_map)))
+        self.assertTrue(torch.isfinite(logits).all())
 
 
 if __name__ == "__main__":
