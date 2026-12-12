@@ -1,5 +1,5 @@
 import { MOCK_CASES, MOCK_AUDIT } from "./mockData";
-import type { CaseItem, AuditEntry, AuthState, PredictedCode, SystemSettings } from "./types";
+import type { CaseItem, AuditEntry, AuthState, PredictedCode, SystemSettings, TestCaseSample } from "./types";
 
 const API_BASE = "http://localhost:8000";
 let _token: string | null = null;
@@ -145,13 +145,27 @@ export async function apiGetCase(caseId: string): Promise<CaseItem> {
   return { ...c, dataSource: "mock" };
 }
 
-export async function apiAnalyzeNote(text: string, patientId?: string, documentId?: string): Promise<CaseItem> {
+export async function apiGetTestCases(): Promise<{ source: string; samples: TestCaseSample[] }> {
+  try {
+    const res = await fetch(`${API_BASE}/api/test-cases?limit=75`, {
+      signal: AbortSignal.timeout(3000),
+    });
+    if (res.ok) {
+      return await res.json();
+    }
+  } catch {
+    // Optional helper; return empty if backend offline
+  }
+  return { source: "none", samples: [] };
+}
+
+export async function apiAnalyzeNote(text: string, patientId?: string, documentId?: string, groundTruthCodes?: string[]): Promise<CaseItem> {
   try {
     const res = await fetch(`${API_BASE}/api/cases/analyze`, {
       method: "POST",
       headers: authHeaders(),
-      body: JSON.stringify({ text, patient_id: patientId, document_id: documentId }),
-      signal: AbortSignal.timeout(10000),
+      body: JSON.stringify(groundTruthCodes?.length ? { text, patient_id: patientId, document_id: documentId, ground_truth_codes: groundTruthCodes } : { text, patient_id: patientId, document_id: documentId }),
+      signal: AbortSignal.timeout(120000),
     });
     if (res.ok) {
       const newCase: CaseItem = { ...(await res.json()), dataSource: "backend" };

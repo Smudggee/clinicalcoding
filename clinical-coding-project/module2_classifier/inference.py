@@ -164,7 +164,10 @@ class ClinicalInferenceEngine:
         self.model.eval()
 
         try:
-            self.tokenizer = AutoTokenizer.from_pretrained(tokenizer_name)
+            try:
+                self.tokenizer = AutoTokenizer.from_pretrained(tokenizer_name, local_files_only=True)
+            except Exception:
+                self.tokenizer = AutoTokenizer.from_pretrained(tokenizer_name)
         except Exception:
             self.tokenizer = AutoTokenizer.from_pretrained("bert-base-uncased")
 

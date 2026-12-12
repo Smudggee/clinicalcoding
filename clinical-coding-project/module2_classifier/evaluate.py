@@ -71,7 +71,10 @@ def run_evaluation(
     model_name = getattr(model, "model_name", "emilyalsentzer/Bio_ClinicalBERT")
 
     try:
-        tokenizer = AutoTokenizer.from_pretrained(model_name)
+        try:
+            tokenizer = AutoTokenizer.from_pretrained(model_name, local_files_only=True)
+        except Exception:
+            tokenizer = AutoTokenizer.from_pretrained(model_name)
     except Exception:
         tokenizer = AutoTokenizer.from_pretrained("bert-base-uncased")
 

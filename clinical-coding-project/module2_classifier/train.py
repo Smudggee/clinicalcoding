@@ -34,7 +34,10 @@ from evaluation.metrics import micro_macro_f1
 
 def get_default_tokenizer(model_name: str = "emilyalsentzer/Bio_ClinicalBERT"):
     try:
-        return AutoTokenizer.from_pretrained(model_name)
+        try:
+            return AutoTokenizer.from_pretrained(model_name, local_files_only=True)
+        except Exception:
+            return AutoTokenizer.from_pretrained(model_name)
     except Exception:
         # Fallback to standard bert-base-uncased if offline or model name is specialized
         return AutoTokenizer.from_pretrained("bert-base-uncased")

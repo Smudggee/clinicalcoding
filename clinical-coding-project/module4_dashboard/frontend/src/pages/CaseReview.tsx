@@ -279,6 +279,46 @@ export default function CaseReview({ auth, caseId, onSignOut, onNavigate, addToa
           {/* Right: Code cards */}
           <div className="flex-1 flex flex-col min-w-0">
             <div className="flex-1 overflow-y-auto p-5 space-y-3">
+              {caseData?.groundTruthCodes && caseData.groundTruthCodes.length > 0 && (() => {
+                const gtCodes = caseData.groundTruthCodes.map((g) => g.toUpperCase());
+                const activePredSet = new Set(
+                  codes
+                    .filter((c) => c.userAction !== "rejected" && !c.rejectReason?.toLowerCase().includes("negated"))
+                    .map((c) => (c.userAction === "overridden" && c.overrideCode ? c.overrideCode : c.code).toUpperCase()),
+                );
+                const matchedCount = gtCodes.filter((g) => activePredSet.has(g)).length;
+                const recallPct = Math.round((matchedCount / gtCodes.length) * 100);
+                const precisionPct = activePredSet.size > 0 ? Math.round((matchedCount / activePredSet.size) * 100) : 0;
+                return (
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                      <span className="text-xs font-bold uppercase tracking-wide text-emerald-900">
+                        Ground Truth Verification (test.csv)
+                      </span>
+                      <span className="text-xs font-semibold text-emerald-800">
+                        Matched {matchedCount}/{gtCodes.length} ({recallPct}% Recall · {precisionPct}% Precision)
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {gtCodes.map((gt) => {
+                        const isMatch = activePredSet.has(gt);
+                        return (
+                          <span
+                            key={gt}
+                            className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-mono font-semibold border ${
+                              isMatch
+                                ? "bg-emerald-100 text-emerald-800 border-emerald-300"
+                                : "bg-red-100 text-red-800 border-red-300"
+                            }`}
+                          >
+                            {isMatch ? "✓" : "✗"} {gt}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
               {loading ? (
                 Array.from({ length: 3 }).map((_, i) => <CardSkeleton key={i} />)
               ) : codes.length === 0 ? (
@@ -329,6 +369,21 @@ export default function CaseReview({ auth, caseId, onSignOut, onNavigate, addToa
                                 <span className="text-xs text-slate-400 line-through font-mono">{code.code}</span>
                               )}
                               <VerificationBadge status={code.verificationStatus} />
+                              {caseData?.groundTruthCodes && caseData.groundTruthCodes.length > 0 && (() => {
+                                const effective = (code.userAction === "overridden" && code.overrideCode ? code.overrideCode : code.code).toUpperCase();
+                                const inGt = caseData.groundTruthCodes.some((g) => g.toUpperCase() === effective);
+                                return (
+                                  <span
+                                    className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold border ${
+                                      inGt
+                                        ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                        : "bg-slate-100 text-slate-600 border-slate-200"
+                                    }`}
+                                  >
+                                    {inGt ? "✓ Ground Truth Match" : "Extra Prediction"}
+                                  </span>
+                                );
+                              })()}
                             </div>
                             <p className="text-sm text-slate-600 leading-snug">{code.description}</p>
                             {code.rejectReason && (
