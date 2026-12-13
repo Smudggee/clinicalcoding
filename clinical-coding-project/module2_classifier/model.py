@@ -30,7 +30,10 @@ class BioClinicalBERTClassifier(nn.Module):
         self.model_name = model_name
 
         from transformers import AutoModel
-        self.encoder = AutoModel.from_pretrained(model_name)
+        try:
+            self.encoder = AutoModel.from_pretrained(model_name, local_files_only=True)
+        except Exception:
+            self.encoder = AutoModel.from_pretrained(model_name)
         h_size = self.encoder.config.hidden_size
 
         self.dropout = nn.Dropout(dropout)

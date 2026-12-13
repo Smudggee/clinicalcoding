@@ -164,7 +164,10 @@ class ClinicalInferenceEngine:
         self.model.eval()
 
         try:
-            self.tokenizer = AutoTokenizer.from_pretrained(tokenizer_name)
+            try:
+                self.tokenizer = AutoTokenizer.from_pretrained(tokenizer_name, local_files_only=True)
+            except Exception:
+                self.tokenizer = AutoTokenizer.from_pretrained(tokenizer_name)
         except Exception:
             self.tokenizer = AutoTokenizer.from_pretrained("bert-base-uncased")
 
@@ -245,28 +248,26 @@ class ClinicalInferenceEngine:
             # -------------------------------------------------------------
             # Character-Accurate Evidence Localization for Verifier Contract
             # -------------------------------------------------------------
-            # Determine start char of the best window in the source document
-            win_start_in_doc = raw_text.find(win_text) if win_text else 0
-            if win_start_in_doc == -1:
-                win_start_in_doc = 0
+            # Estimate window start position in raw_text when verbatim substring exists
+            win_start_in_doc = raw_text.find(win_text) if win_text else -1
 
             matched_start = -1
             matched_end = -1
-            matched_term = None
-
             candidate_terms = ICD_EVIDENCE_MAP.get(code_str, [code_str.lower()])
 
-            # Search within the winning window first
-            for term in candidate_terms:
-                pattern = re.compile(rf"\b{re.escape(term)}\b", re.IGNORECASE)
-                m = pattern.search(win_text)
-                if m:
-                    matched_start = win_start_in_doc + m.start()
-                    matched_end = win_start_in_doc + m.end()
-                    matched_term = term
-                    break
+            # First try within the winning window if its exact offset in raw_text is known
+            if win_start_in_doc != -1:
+                for term in candidate_terms:
+                    pattern = re.compile(rf"\b{re.escape(term)}\b", re.IGNORECASE)
+                    m = pattern.search(win_text)
+                    if m:
+                        s_pos = win_start_in_doc + m.start()
+                        e_pos = win_start_in_doc + m.end()
+                        if raw_text[s_pos:e_pos].lower() == m.group(0).lower():
+                            matched_start, matched_end = s_pos, e_pos
+                            break
 
-            # If not in the winning window, search across the full document
+            # Search raw_text directly so slice alignment is guaranteed exact
             if matched_start == -1:
                 for term in candidate_terms:
                     pattern = re.compile(rf"\b{re.escape(term)}\b", re.IGNORECASE)
@@ -274,17 +275,20 @@ class ClinicalInferenceEngine:
                     if m:
                         matched_start = m.start()
                         matched_end = m.end()
-                        matched_term = term
                         break
 
-            # Fallback if no specific term matched: use window starting boundary
+            # Fallback if no specific term matched: select first non-whitespace span in raw_text
             if matched_start == -1:
-                matched_start = max(0, win_start_in_doc)
-                matched_end = min(len(raw_text), matched_start + min(len(win_text), 80))
-                evidence_snippet = raw_text[matched_start:matched_end].replace("\n", " ").strip()
-            else:
-                # Extract surrounding sentence/clause context for evidence span
-                evidence_snippet = _extract_sentence_context(raw_text, matched_start, matched_end)
+                fallback_base = max(0, win_start_in_doc) if win_start_in_doc != -1 else 0
+                snippet_match = re.search(r"\S(?:.{0,78}\S)?", raw_text[fallback_base:])
+                if snippet_match:
+                    matched_start = fallback_base + snippet_match.start()
+                    matched_end = fallback_base + snippet_match.end()
+                else:
+                    matched_start = 0
+                    matched_end = min(len(raw_text), 80)
+
+            evidence_snippet = raw_text[matched_start:matched_end]
 
             candidate_predictions.append(
                 Prediction(

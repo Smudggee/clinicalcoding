@@ -91,12 +91,14 @@ class CaseItem(BaseModel):
     submittedCodes: Optional[List[SubmittedCode]] = None
     analysisSource: Optional[str] = None
     analysisSourceLabel: Optional[str] = None
+    groundTruthCodes: Optional[List[str]] = None
 
 
 class AnalyzeRequest(BaseModel):
     document_id: Optional[str] = None
     patient_id: Optional[str] = None
     text: str
+    ground_truth_codes: Optional[List[str]] = None
 
 
 class ConfirmRequest(BaseModel):

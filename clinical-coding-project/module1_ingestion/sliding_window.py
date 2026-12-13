@@ -11,7 +11,10 @@ def _get_tokenizer(model_name="emilyalsentzer/Bio_ClinicalBERT"):
     """Load the clinical tokenizer, if available."""
     try:
         from transformers import AutoTokenizer
-        return AutoTokenizer.from_pretrained(model_name)
+        try:
+            return AutoTokenizer.from_pretrained(model_name, local_files_only=True)
+        except Exception:
+            return AutoTokenizer.from_pretrained(model_name)
     except Exception:
         return None
 

@@ -56,6 +56,7 @@ export interface CaseItem {
   }>;
   analysisSource?: "rule_based_demo" | "mock_demo" | string;
   analysisSourceLabel?: string;
+  groundTruthCodes?: string[];
   dataSource?: "backend" | "mock";
 }
 
@@ -96,6 +97,12 @@ export interface Toast {
   type: "success" | "error" | "warning";
   message: string;
   exiting?: boolean;
+}
+
+export interface TestCaseSample {
+  documentId: string;
+  text: string;
+  codes: string[];
 }
 
 export interface NavigationState {

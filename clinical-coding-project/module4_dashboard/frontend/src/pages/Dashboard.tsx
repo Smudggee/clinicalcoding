@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import type { AuthState, CaseItem, AuditEntry } from "../types";
-import { apiGetCases, apiGetAudit, apiAnalyzeNote, apiTranscribeAudio } from "../api";
+import type { AuthState, CaseItem, AuditEntry, TestCaseSample } from "../types";
+import { apiGetCases, apiGetAudit, apiAnalyzeNote, apiTranscribeAudio, apiGetTestCases } from "../api";
 import { CaseStatusBadge } from "../components/StatusBadge";
 import { TableRowSkeleton } from "../components/Skeleton";
 import Header from "../components/Header";
@@ -26,6 +26,10 @@ export default function Dashboard({ auth, onSignOut, onNavigate }: Props) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [noteText, setNoteText] = useState("");
+  const [groundTruthText, setGroundTruthText] = useState("");
+  const [testSamples, setTestSamples] = useState<TestCaseSample[]>([]);
+  const [testSourceLabel, setTestSourceLabel] = useState<string>("");
+  const [selectedTestDocId, setSelectedTestDocId] = useState<string>("");
   const [analyzing, setAnalyzing] = useState(false);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [sortField, setSortField] = useState<SortField>("submittedAt");
@@ -194,7 +198,9 @@ export default function Dashboard({ auth, onSignOut, onNavigate }: Props) {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [c, a] = await Promise.all([apiGetCases(), apiGetAudit()]);
+      const [c, a, tc] = await Promise.all([apiGetCases(), apiGetAudit(), apiGetTestCases()]);
+      setTestSamples(tc.samples);
+      setTestSourceLabel(tc.source);
       setCases(c);
       setAudit(a.slice(0, 5));
       setLoadError(null);
@@ -212,7 +218,18 @@ export default function Dashboard({ auth, onSignOut, onNavigate }: Props) {
     setAnalyzing(true);
     setAnalysisError(null);
     try {
-      const analyzed = await apiAnalyzeNote(noteText.trim());
+      const parsedGt = groundTruthText
+        .split(/[;,\s]+/)
+        .map((s) => s.trim().toUpperCase())
+        .filter(Boolean);
+      const analyzed = await apiAnalyzeNote(
+        noteText.trim(),
+        undefined,
+        selectedTestDocId ? `${selectedTestDocId}-${Date.now().toString().slice(-4)}` : undefined,
+        parsedGt.length > 0 ? parsedGt : undefined,
+      );
+      setGroundTruthText("");
+      setSelectedTestDocId("");
       setNoteText("");
       onNavigate("case-review", analyzed.id);
     } catch (e) {
@@ -328,7 +345,40 @@ export default function Dashboard({ auth, onSignOut, onNavigate }: Props) {
             </div>
           )}
           <section className="mb-6 rounded-xl border border-slate-200 bg-white p-5" aria-label="Analyze clinical note">
-            <h2 className="mb-2 text-sm font-semibold text-slate-900">Analyze a clinical note</h2>
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-slate-900">Analyze a clinical note</h2>
+              {testSamples.length > 0 && (
+                <div className="flex items-center gap-2">
+                  <label htmlFor="test-csv-picker" className="text-xs font-medium text-slate-600">
+                    Load from {testSourceLabel}:
+                  </label>
+                  <select
+                    id="test-csv-picker"
+                    value={selectedTestDocId}
+                    onChange={(e) => {
+                      const docId = e.target.value;
+                      setSelectedTestDocId(docId);
+                      const found = testSamples.find((s) => s.documentId === docId);
+                      if (found) {
+                        setNoteText(found.text);
+                        setGroundTruthText(found.codes.join("; "));
+                        setAnalysisError(null);
+                      } else {
+                        setGroundTruthText("");
+                      }
+                    }}
+                    className="max-w-xs rounded border border-slate-300 bg-slate-50 px-2.5 py-1 text-xs text-slate-800"
+                  >
+                    <option value="">— Select test case (Ground Truth included) —</option>
+                    {testSamples.map((sample) => (
+                      <option key={sample.documentId} value={sample.documentId}>
+                        {sample.documentId} ({sample.codes.join(", ") || "No codes"})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <label htmlFor="dashboard-clinical-note" className="text-xs font-semibold text-slate-700">
                 Paste a note or record it with your microphone
@@ -360,6 +410,19 @@ export default function Dashboard({ auth, onSignOut, onNavigate }: Props) {
             {transcriptionError && <p className="mb-2 text-xs text-red-700" role="alert">{transcriptionError}</p>}
             {transcriptionNotice && <p className="mb-2 text-xs text-amber-800" role="status">{transcriptionNotice}</p>}
             <textarea id="dashboard-clinical-note" value={noteText} onChange={(e) => setNoteText(e.target.value)} rows={4} className="w-full rounded-lg border border-slate-300 p-3 text-sm" placeholder="Paste discharge note text or record a voice note above" aria-label="Clinical note text" />
+            <div className="mt-2.5 flex flex-wrap items-center gap-3">
+              <label htmlFor="dashboard-ground-truth" className="text-xs font-medium text-slate-600 whitespace-nowrap">
+                Ground Truth ICD-10 Codes (optional):
+              </label>
+              <input
+                id="dashboard-ground-truth"
+                type="text"
+                value={groundTruthText}
+                onChange={(e) => setGroundTruthText(e.target.value)}
+                placeholder="e.g. I10; E11.9; A41.9 (auto-filled when loading test.csv)"
+                className="flex-1 min-w-[240px] rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-mono text-slate-800 placeholder-slate-400"
+              />
+            </div>
             {analysisError && <p className="mt-2 text-sm text-red-700" role="alert">{analysisError}</p>}
             <button onClick={analyzeNote} disabled={analyzing || isRecording || isTranscribing || !noteText.trim()} className="mt-3 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
               {analyzing ? "Analyzing…" : "Analyze note"}

@@ -8,6 +8,8 @@ Integrates:
 - Module 4 (Full-stack HITL Review API: Auth, Cases, Overrides, Audit Trail, Dynamic Note Analysis)
 """
 import os
+import csv
+import json
 import sys
 import asyncio
 import tempfile
@@ -243,6 +245,71 @@ def get_case(case_id: str):
     return case
 
 
+def _load_test_case_samples(limit: int = 20):
+    """Load test.csv samples with ground-truth ICD codes for live demo validation."""
+    candidates = [
+        ("data/mimic/test.csv", os.path.join(PROJECT_ROOT, "data", "mimic", "test.csv")),
+        ("data/test.csv", os.path.join(PROJECT_ROOT, "data", "test.csv")),
+    ]
+    for label, path in candidates:
+        if not os.path.isfile(path):
+            continue
+        samples = []
+        with open(path, "r", encoding="utf-8", errors="replace", newline="") as f:
+            reader = csv.DictReader(f)
+            for idx, row in enumerate(reader):
+                if idx >= limit:
+                    break
+                raw_codes = (row.get("codes") or "").strip()
+                if raw_codes.startswith("[") and raw_codes.endswith("]"):
+                    try:
+                        codes = [str(c).strip().upper() for c in json.loads(raw_codes) if str(c).strip()]
+                    except Exception:
+                        codes = [c.strip().upper() for c in raw_codes.strip("[]").replace("'", "").split(",") if c.strip()]
+                elif ";" in raw_codes:
+                    codes = [c.strip().upper() for c in raw_codes.split(";") if c.strip()]
+                elif "," in raw_codes:
+                    codes = [c.strip().upper() for c in raw_codes.split(",") if c.strip()]
+                else:
+                    codes = [raw_codes.upper()] if raw_codes else []
+                samples.append({
+                    "documentId": (row.get("document_id") or f"test_{idx}").strip(),
+                    "text": row.get("text") or "",
+                    "codes": codes,
+                })
+        return {"source": label, "samples": samples}
+    return {"source": "none", "samples": []}
+
+
+def _find_ground_truth_for_text(raw_text: str) -> Optional[List[str]]:
+    """Auto-detect ground truth codes if pasted text matches a test.csv sample."""
+    target = " ".join((raw_text or "").split())
+    if not target:
+        return None
+    for _, path in (
+        ("data/mimic/test.csv", os.path.join(PROJECT_ROOT, "data", "mimic", "test.csv")),
+        ("data/test.csv", os.path.join(PROJECT_ROOT, "data", "test.csv")),
+    ):
+        if not os.path.isfile(path):
+            continue
+        with open(path, "r", encoding="utf-8", errors="replace", newline="") as f:
+            for row in csv.DictReader(f):
+                row_norm = " ".join((row.get("text") or "").split())
+                if row_norm == target:
+                    raw_codes = (row.get("codes") or "").strip()
+                    if ";" in raw_codes:
+                        return [c.strip().upper() for c in raw_codes.split(";") if c.strip()]
+                    if "," in raw_codes:
+                        return [c.strip().upper() for c in raw_codes.split(",") if c.strip()]
+                    return [raw_codes.upper()] if raw_codes else None
+    return None
+
+
+@app.get("/api/test-cases")
+def get_test_cases(limit: int = Query(75, ge=1, le=200)):
+    return _load_test_case_samples(limit=limit)
+
+
 @app.post("/api/cases/analyze", response_model=CaseItem)
 def analyze_note(req: AnalyzeRequest):
     """
@@ -255,6 +322,12 @@ def analyze_note(req: AnalyzeRequest):
             raw_text=req.text,
             patient_id=req.patient_id,
         )
+        if req.ground_truth_codes:
+            new_case["groundTruthCodes"] = [c.strip().upper() for c in req.ground_truth_codes if c and c.strip()]
+        else:
+            matched_gt = _find_ground_truth_for_text(req.text)
+            if matched_gt:
+                new_case["groundTruthCodes"] = matched_gt
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Clinical note analysis failed: {exc}") from exc
 
